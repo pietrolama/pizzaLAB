@@ -1,1 +1,16 @@
-[]
+[
+    {
+        "id": "covino-2023-pizza-morpho-rheological-changes",
+        "tag": "Reologia e Chimica Fisica della Cottura",
+        "titolo": "Cottura della pizza napoletana: reologia dell'impasto, gelatinizzazione dell'amido e reazione di Maillard",
+        "sintesi": "Lo studio di Covino et al. (2023) analizza in vitro le trasformazioni chimico-fisiche dell'impasto di pizza napoletana durante la cottura ad alto gradiente termico, distinguendo tra modifiche strutturali del crumb (gelatinizzazione dell'amido) e processi superficiali (reazione di Maillard), senza estendere i risultati alla fisiologia digestiva umana.",
+        "corpo": "La ricerca caratterizza le trasformazioni termiche dell'impasto di pizza napoletana, evidenziando come nel crumb l'amido subisca gelatinizzazione per effetto combinato di calore e umidità residua, modificando la consistenza della matrice glutinica già parzialmente denaturata. Sullo strato superficiale esposto al calore radiante (>450 °C), la rapida reazione di Maillard genera melanoidine responsabili dell'aroma e della colorazione tipica della crosta, sebbene tale processo rimanga confinato a un gradiente millimetrico. I parametri alveografici di Chopin (P/L, W, tenacia ed estensibilità) sono riferiti esclusivamente all'impasto crudo e non possono essere misurati sul prodotto cotto; la loro correlazione con le proprietà del pane-pizza richiede cautela interpretativa, poiché la cottura ad altissima temperatura introduce modifiche viscoelastiche non riproducibili in alveografia. Va infine sottolineato che lo studio è di natura analitico-strutturale: non fornisce evidenze sull'effetto di tali trasformazioni sulla digestione umana, né supporta alcuna inferenza salutistica, essendo i lieviti termoinattivati entro pochi secondi e la gelatinizzazione un fenomeno meramente fisico-chimico.",
+        "data_pubblicazione": "2026-11-09",
+        "fonti": [
+            {
+                "titolo": "Covino et al., Journal of Food Science (PMC10093465)",
+                "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10093465/"
+            }
+        ]
+    }
+]
