@@ -110,6 +110,42 @@ async function verificaCalcolatore() {
         esito(quanti > 0, `sezione ${nome} popolata`, `${quanti} elementi`);
     }
 
+    const cronoprogramma = await valuta(`(function () {
+        const get = id => document.getElementById(id);
+        const minuti = (a, b) => {
+            const tempo = fase => Date.parse(document.querySelector('[data-fase="' + fase + '"] time')?.dateTime);
+            return (tempo(b) - tempo(a)) / 60000;
+        };
+        const target = get('schedule_infornata_time');
+        const produci = (ore, frigo) => {
+            get('tempoLievTotale_diretto').value = ore;
+            get('tempoFrigo_diretto').value = frigo;
+            get('calcola-button').click();
+        };
+        produci(72, 0);
+        const primaFase = Date.parse(document.querySelector('#schedule-timeline-container time').dateTime);
+        const futura = primaFase >= Date.now();
+        const senzaFrigo = !document.querySelector('[data-fase="frigo"]') && minuti('puntata', 'stesura') === 72 * 60;
+        target.value = '2000-01-01T20:00';
+        target.dispatchEvent(new Event('input'));
+        const avvisoPassato = !get('schedule-warning').hidden;
+        target.value = '2099-12-10T20:00';
+        target.dispatchEvent(new Event('input'));
+        produci(24, 18);
+        return {
+            futura, senzaFrigo, avvisoPassato,
+            frigo: minuti('frigo', 'fuori_frigo'),
+            totale: minuti('puntata', 'stesura'),
+            infornata: Date.parse(document.querySelector('[data-fase="infornata"] time').dateTime),
+            attesa: new Date('2099-12-10T20:00').getTime(),
+        };
+    })()`);
+    esito(cronoprogramma.futura, 'cronoprogramma: partenza proposta nel futuro anche con 72 h');
+    esito(cronoprogramma.senzaFrigo, 'cronoprogramma: 0 h di frigo significa niente frigo');
+    esito(cronoprogramma.avvisoPassato, 'cronoprogramma: avvisa se bisognava già iniziare');
+    esito(cronoprogramma.frigo === 18 * 60 && cronoprogramma.totale === 24 * 60
+        && cronoprogramma.infornata === cronoprogramma.attesa, 'cronoprogramma: 18 h di frigo in 24 h, infornata invariata');
+
     // Un input impossibile deve bloccare, non produrre numeri negativi.
     await valuta(`(function () {
         var m = document.getElementById('tipo_pizza'); m.value = 'contemporanea'; m.dispatchEvent(new Event('change'));

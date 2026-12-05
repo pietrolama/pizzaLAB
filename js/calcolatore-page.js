@@ -13,11 +13,9 @@ import {
     calcolaImpastoLievitoMadre,
     calcolaImpastoBigaPoolish,
     estraiTotaliMacro,
-    calculatePlanDiretto,
-    calculatePlanBiga,
-    calculatePlanPoolish,
-    calculatePlanLievitoMadre,
-    calculatePlanBigaPoolish,
+    fasiCronoprogramma,
+    creaCronoprogramma,
+    primaInfornataDisponibile,
 } from './calcolatore-engine.js';
 import { generaProcedura } from './procedura-engine.js';
 import {
@@ -41,6 +39,9 @@ const el = (id) => document.getElementById(id);
 let ultimoStatoRicetta = null;
 let ultimoDatiCalcolati = null;
 let ultimoPianoGenerato = [];
+let ultimoInputRicetta = null;
+let infornataScelta = false;
+let infornataSuggerita = null;
 
 const SEZIONI_METODO = {
     diretto: 'sezione_diretto',
@@ -499,18 +500,14 @@ function animateNumber(element, targetValue, decimals = 0, duration = 400) {
 }
 
 function estraiMinutiTimer(testo) {
-    // Riconosce es: "20-30 minuti", "30-45 minuti", "15-20 minuti", "45-60 minuti", "10-15 minuti", "20 minuti"
-    const matchMin = testo.match(/(\d+)(?:-(\d+))?\s+minuti/i);
-    if (matchMin) {
-        // Se c'è un intervallo (es. 20-30), prendiamo il valore medio o superiore
-        const val1 = parseInt(matchMin[1], 10);
-        const val2 = matchMin[2] ? parseInt(matchMin[2], 10) : val1;
-        return val2 || val1;
-    }
-    return null;
+    const durata = testo.match(/(\d+) h(?: (\d+) min\b)?(?![a-z])/i);
+    if (durata) return (Number(durata[1]) * 60 + Number(durata[2] ?? 0)) || null;
+    const match = testo.match(/(\d+)(?:-(\d+))?\s+(?:minuti|minutes|min)\b/i);
+    return match ? Number(match[2] ?? match[1]) || null : null;
 }
 
-function renderRisultato(dati, tipoImpasto) {
+function renderRisultato(dati, tipoImpasto, inputRicetta) {
+    ultimoInputRicetta = inputRicetta;
     const { tipoPizza, forzaFarina } = leggiComune();
     const idratazioneTotale = idratazioneTotaleAttuale(tipoImpasto);
 
@@ -536,9 +533,13 @@ function renderRisultato(dati, tipoImpasto) {
         totali,
         forzaFarina: isBlendMode && blendInfo ? blendInfo.wEffettivo : (forzaFarina || 260),
         blend: isBlendMode ? blendInfo : null,
-        tempAmbiente: parseFloat(el('temperatura_ambiente_diretto')?.value) || 22,
-        oreTotali: parseFloat(el('tempoLievTotale_diretto')?.value) || 24,
-        oreFrigo: parseFloat(el('tempoFrigo_diretto')?.value) || 18,
+        tempAmbiente: inputRicetta.temperaturaAmbiente ?? 22,
+        oreTotali: inputRicetta.tempoLievitazioneTotale ?? 24,
+        oreFrigo: inputRicetta.oreFrigo ?? 0,
+        tempistica: fasiCronoprogramma(tipoImpasto, {
+            ...inputRicetta,
+            oreTotali: inputRicetta.tempoLievitazioneTotale,
+        }),
     };
 
     ultimoDatiCalcolati = dati;
@@ -581,6 +582,7 @@ function renderRisultato(dati, tipoImpasto) {
         idratazioneTotale,
         forzaFarina: isBlendMode && blendInfo ? blendInfo.wEffettivo : forzaFarina,
         dati,
+        tempistica: ultimoStatoRicetta.tempistica,
         blend: isBlendMode ? blendInfo : null,
         locale: isEn ? 'en' : 'it'
     });
@@ -714,75 +716,68 @@ function formattaDataOra(d) {
     return d.toLocaleDateString(isEn ? 'en-US' : 'it-IT', options);
 }
 
+function dataOraLocale(data) {
+    const offset = data.getTimezoneOffset() * 60000;
+    return new Date(data.getTime() - offset).toISOString().slice(0, 16);
+}
+
 function aggiornaCronoprogrammaUI() {
-    if (!ultimoStatoRicetta || !el('schedule-timeline-container')) return;
-
-    const infornataInput = el('schedule_infornata_time');
-    let targetDate;
-    if (infornataInput && infornataInput.value) {
-        targetDate = new Date(infornataInput.value);
-    } else {
-        const now = new Date();
-        targetDate = new Date(now);
-        targetDate.setHours(20, 0, 0, 0);
-        const oreTotali = ultimoStatoRicetta.oreTotali || 8;
-        if (targetDate.getTime() - (oreTotali * 3600000) <= now.getTime()) {
-            targetDate.setDate(targetDate.getDate() + 1);
-        }
-        if (infornataInput) {
-            const offset = targetDate.getTimezoneOffset() * 60000;
-            const localISOTime = (new Date(targetDate.getTime() - offset)).toISOString().slice(0, 16);
-            infornataInput.value = localISOTime;
-        }
-    }
-
-    let plan = [];
-    const tipo = ultimoStatoRicetta.tipoImpasto;
-    const loc = document.documentElement.lang === 'en' ? 'en' : 'it';
-    if (tipo === 'diretto') {
-        const tot = ultimoStatoRicetta.oreTotali || 24;
-        const frigo = ultimoStatoRicetta.oreFrigo || 0;
-        plan = calculatePlanDiretto(targetDate, tot, frigo, loc);
-    } else if (tipo === 'biga') {
-        const perc = parseFloat(el('percentuale_biga')?.value) || 30;
-        plan = calculatePlanBiga(targetDate, perc, loc);
-    } else if (tipo === 'poolish') {
-        const perc = parseFloat(el('percentuale_poolish')?.value) || 20;
-        plan = calculatePlanPoolish(targetDate, perc, loc);
-    } else if (tipo === 'lievito_madre') {
-        const perc = parseFloat(el('percentuale_lievito')?.value) || 20;
-        plan = calculatePlanLievitoMadre(targetDate, perc, loc);
-    } else if (tipo === 'biga_poolish') {
-        const percB = parseFloat(el('percentuale_biga_bp')?.value) || 30;
-        const percP = parseFloat(el('percentuale_poolish_bp')?.value) || 20;
-        plan = calculatePlanBigaPoolish(targetDate, percB, percP, loc);
-    }
-
-    ultimoPianoGenerato = plan;
-
     const container = el('schedule-timeline-container');
-    if (!container) return;
+    if (!ultimoStatoRicetta || !container) return;
 
-    container.innerHTML = plan.map((step, idx) => {
-        const isInfornata = idx === plan.length - 1;
+    const input = el('schedule_infornata_time');
+    const avviso = el('schedule-warning');
+    const loc = document.documentElement.lang === 'en' ? 'en' : 'it';
+    const isEn = loc === 'en';
+    const now = new Date();
+    const { tempistica } = ultimoStatoRicetta;
+    const target = infornataScelta
+        ? new Date(input.value)
+        : primaInfornataDisponibile(tempistica, now);
+    const dataValida = Number.isFinite(target?.getTime())
+        && (!infornataScelta || dataOraLocale(target) === input.value);
+    if (!infornataScelta && dataValida) {
+        infornataSuggerita = dataOraLocale(target);
+        input.value = infornataSuggerita;
+    }
+
+    const plan = dataValida ? creaCronoprogramma(target, tempistica, loc) : [];
+    ultimoPianoGenerato = plan;
+    el('btn-export-calendar').disabled = plan.length === 0;
+    let messaggio = '';
+    if (!dataValida) {
+        messaggio = isEn ? 'Choose a valid local baking date and time.' : 'Scegli una data e un’ora di infornata valide.';
+    } else if (plan.length && plan[0].time < now) {
+        messaggio = isEn
+            ? `To bake then, you needed to start at ${formattaDataOra(plan[0].time)}. If you haven’t started, choose a later time.`
+            : `Per infornare a quest’ora, l’inizio è previsto per ${formattaDataOra(plan[0].time)} ed è già passato. Se non hai iniziato, scegli un’ora successiva.`;
+    }
+    avviso.textContent = messaggio;
+    avviso.hidden = !messaggio;
+
+    container.innerHTML = plan.map((step) => {
+        const isInfornata = step.id === 'infornata';
         return `
-            <div class="schedule-item ${isInfornata ? 'infornata' : ''}">
-                <span class="schedule-time-badge">${formattaDataOra(step.time)}</span>
+            <div data-fase="${step.id}" class="schedule-item ${isInfornata ? 'infornata' : ''}">
+                <time class="schedule-time-badge" datetime="${step.time.toISOString()}">${formattaDataOra(step.time)}</time>
                 <div class="schedule-action-text">${step.action}</div>
             </div>
         `;
     }).join('');
 }
 
-el('schedule_infornata_time')?.addEventListener('change', aggiornaCronoprogrammaUI);
-el('schedule_infornata_time')?.addEventListener('input', aggiornaCronoprogrammaUI);
+function cambiaInfornata(event) {
+    const { value, validity } = event.target;
+    infornataScelta = validity.badInput || Boolean(value && (infornataScelta || value !== infornataSuggerita));
+    aggiornaCronoprogrammaUI();
+}
+
+el('schedule_infornata_time')?.addEventListener('change', cambiaInfornata);
+el('schedule_infornata_time')?.addEventListener('input', cambiaInfornata);
 
 // --- ESPORTAZIONE CALENDARIO (.ICS) ---
 el('btn-export-calendar')?.addEventListener('click', () => {
-    if (!ultimoStatoRicetta) return;
-    if (!ultimoPianoGenerato || ultimoPianoGenerato.length === 0) {
-        aggiornaCronoprogrammaUI();
-    }
+    if (!ultimoStatoRicetta || ultimoPianoGenerato.length === 0) return;
     esportaCalendarioICS(ultimoPianoGenerato, ultimoStatoRicetta);
 });
 
@@ -1164,7 +1159,7 @@ el('calcola-button').addEventListener('click', () => {
     const { tipoImpasto } = leggiComune();
     const dati = calcolaRicetta();
     if (!dati) return;
-    renderRisultato(dati, tipoImpasto);
+    renderRisultato(dati, tipoImpasto, leggiInput(tipoImpasto));
 });
 
 el('nutrienti-button').addEventListener('click', () => {
@@ -1243,6 +1238,6 @@ window.addEventListener('pizzalab:locale-changed', () => {
     aggiornaStrumentiPerLingua();
     aggiornaSuggerimentoW();
     if (ultimoStatoRicetta && ultimoDatiCalcolati) {
-        renderRisultato(ultimoDatiCalcolati, ultimoStatoRicetta.tipoImpasto);
+        renderRisultato(ultimoDatiCalcolati, ultimoStatoRicetta.tipoImpasto, ultimoInputRicetta);
     }
 });

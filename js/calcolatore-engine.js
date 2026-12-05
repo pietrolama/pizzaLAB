@@ -436,125 +436,143 @@ export function estraiTotaliMacro(tipoImpasto, dati) {
     }
 }
 
-// --- Pianificazione oraria (a che ora fare cosa, per infornare all'ora scelta) ---
+// --- Pianificazione oraria ---
+const MINUTO_MS = 60_000;
+const MINUTI_IMPASTO = 30;
+const MINUTI_STESURA = 10;
 
-export function createStep(currentTime, duration, action) {
+const AZIONI_PIANO = {
+    biga: ['Prepara la biga e lasciala maturare.', 'Prepare the biga and let it ferment.'],
+    poolish: ['Prepara il poolish e lascialo maturare.', 'Prepare the poolish and let it ferment.'],
+    rinfresco: ['Rinfresca il lievito madre; usalo quando è maturo.', 'Refresh the starter; use it when ripe.'],
+    autolisi: ['Fai partire l’autolisi.', 'Start autolyse.'],
+    impasto: ["Prepara l’impasto.", 'Mix and knead the dough.'],
+    puntata: ['Inizia la lievitazione in massa (puntata).', 'Start bulk fermentation.'],
+    frigo: ["Metti l’impasto in frigorifero.", 'Put the dough in the refrigerator.'],
+    fuori_frigo: ["Togli l’impasto dal frigorifero e lascialo riposare a temperatura ambiente.", 'Remove the dough from the refrigerator and let it rest at room temperature.'],
+    appretto: ['Fai lo staglio e inizia l’appretto.', 'Divide the dough and start final proofing.'],
+    stesura: ['Stendi e condisci la pizza.', 'Stretch and top the pizza.'],
+    infornata: ['Inforna adesso.', 'Bake now.'],
+};
+
+function fase(id, minuti) {
+    return { id, minuti };
+}
+
+export function minutiAutolisi(idratazione) {
+    if (!Number.isFinite(idratazione) || idratazione < 70) return 0;
+    if (idratazione < 75) return 30;
+    return idratazione < 80 ? 45 : 60;
+}
+
+// Le durate del piano sono minuti reali. Il fattore termico del frigo
+// appartiene solo alla formula del lievito, non all'orologio.
+export function fasiCronoprogramma(metodo, parametri = {}) {
+    let fermentazione;
+    let prefermenti = [];
+    let autolisi = 0;
+    if (metodo === 'diretto') {
+        const { oreTotali, oreFrigo = 0 } = parametri;
+        if (!Number.isFinite(oreTotali) || !Number.isFinite(oreFrigo)
+            || oreTotali <= 0 || oreFrigo < 0 || oreFrigo >= oreTotali) return null;
+        autolisi = minutiAutolisi(parametri.idratazioneTotale);
+        const frigo = Math.round(oreFrigo * 60);
+        const ambiente = Math.round(oreTotali * 60) - frigo;
+        if (ambiente < 1) return null;
+        const puntata = Math.round(ambiente * 0.1);
+        // Il breve riposo fuori frigo è parte del tempo a temperatura ambiente.
+        const ripresa = frigo > 0 ? Math.min(30, Math.floor((ambiente - puntata) / 2)) : 0;
+        fermentazione = [
+            fase('puntata', puntata),
+            ...(frigo > 0 ? [fase('frigo', frigo), fase('fuori_frigo', ripresa)] : []),
+            fase('appretto', ambiente - puntata - ripresa),
+        ];
+    } else {
+        const { percentualeBiga = 30, percentualePoolish = 20, percentualePastaMadre = 20 } = parametri;
+        let percentuale;
+        let madre = false;
+        switch (metodo) {
+            case 'biga':
+                prefermenti = [fase('biga', 16 * 60)];
+                percentuale = percentualeBiga;
+                break;
+            case 'poolish':
+                prefermenti = [fase('poolish', 12 * 60)];
+                percentuale = percentualePoolish;
+                break;
+            case 'lievito_madre':
+                prefermenti = [fase('rinfresco', 8 * 60)];
+                percentuale = percentualePastaMadre;
+                madre = true;
+                break;
+            case 'biga_poolish':
+                // Maturano in parallelo e sono pronti entrambi all'impasto.
+                prefermenti = [fase('biga', 16 * 60), fase('poolish', 12 * 60)];
+                percentuale = (percentualeBiga + percentualePoolish) / 2;
+                break;
+            default:
+                return null;
+        }
+        // Mantiene le stime precedenti per la fermentazione dell'impasto
+        // finale, esplicitando al loro interno puntata e appretto.
+        const ore = percentuale <= 30 ? 6 : percentuale >= 70 ? 3 : 4.5;
+        const totale = Math.round((ore + (madre ? 1 : 0)) * 60);
+        fermentazione = [fase('puntata', 60), fase('appretto', totale - 60)];
+    }
     return {
-        time: new Date(currentTime.getTime() - duration * 60 * 60 * 1000),
-        action,
+        prefermenti,
+        fasi: [...(autolisi ? [fase('autolisi', autolisi)] : []),
+            fase('impasto', MINUTI_IMPASTO), ...fermentazione,
+            fase('stesura', MINUTI_STESURA), fase('infornata', 0)],
     };
 }
 
-export function calculatePlanDiretto(infornataTime, totalLievitazione, tempoFrigo, locale = 'it') {
-    const plan = [];
-    let currentTime = new Date(infornataTime);
-    const isEn = locale === 'en';
-
-    const tempoLievitazioneEffettivo = tempoFrigo > 0
-        ? totalLievitazione - (9 * tempoFrigo / 10)
-        : totalLievitazione;
-    const apretto = tempoLievitazioneEffettivo * 0.9;
-    const massa = tempoLievitazioneEffettivo - apretto;
-
-    plan.push({ time: new Date(currentTime), action: isEn ? 'Bake now.' : 'Inforna adesso.' });
-
-    plan.unshift(createStep(currentTime, apretto, isEn ? "Divide dough into balls and start final proofing (appretto)." : "Dividi l'impasto in panetti e inizia l'appretto (lievitazione finale)."));
-    currentTime = new Date(currentTime.getTime() - apretto * 60 * 60 * 1000);
-
-    if (tempoFrigo > 0) {
-        plan.unshift(createStep(currentTime, tempoFrigo, isEn ? "Remove dough from refrigerator and let rest at room temperature." : "Togli l'impasto dal frigorifero e lascia riposare a temperatura ambiente."));
-        currentTime = new Date(currentTime.getTime() - tempoFrigo * 60 * 60 * 1000);
-        plan.unshift(createStep(currentTime, 0, isEn ? "Put dough into the refrigerator." : "Metti l'impasto in frigorifero."));
+export function creaCronoprogramma(infornata, tempistica, locale = 'it') {
+    if (!tempistica?.fasi?.length || !Number.isFinite(infornata?.getTime())) return [];
+    let corrente = infornata.getTime();
+    const passo = ({ id, minuti }, istante) => ({
+        id, time: new Date(istante), durationMinutes: minuti,
+        action: AZIONI_PIANO[id][locale === 'en' ? 1 : 0],
+    });
+    const sequenza = new Array(tempistica.fasi.length);
+    for (let i = tempistica.fasi.length - 1; i >= 0; i--) {
+        const fase = tempistica.fasi[i];
+        corrente -= fase.minuti * MINUTO_MS;
+        sequenza[i] = passo(fase, corrente);
     }
-
-    plan.unshift(createStep(currentTime, massa, isEn ? 'Start bulk fermentation (puntata).' : 'Inizio della lievitazione in massa.'));
-    currentTime = new Date(currentTime.getTime() - massa * 60 * 60 * 1000);
-
-    plan.unshift(createStep(currentTime, 0.5, isEn ? 'Mix and knead the dough.' : "Prepara l'impasto."));
-
-    return plan;
+    return [
+        ...tempistica.prefermenti.map(fase => passo(fase, corrente - fase.minuti * MINUTO_MS)),
+        ...sequenza,
+    ].sort((a, b) => a.time - b.time);
 }
 
-export function calculatePlanGeneric(infornataTime, durations, steps, locale = 'it') {
-    const plan = [];
-    let currentTime = new Date(infornataTime);
-    const isEn = locale === 'en';
-
-    plan.push({ time: new Date(currentTime), action: isEn ? 'Bake now.' : 'Inforna adesso.' });
-
-    for (let i = steps.length - 1; i >= 0; i--) {
-        currentTime = new Date(currentTime.getTime() - durations[i] * 60 * 60 * 1000);
-        plan.unshift({ time: new Date(currentTime), action: steps[i] });
-    }
-
-    return plan;
+export function primaInfornataDisponibile(tempistica, adesso = new Date()) {
+    if (!tempistica?.fasi?.length || !Number.isFinite(adesso?.getTime())) return null;
+    const durata = tempistica.fasi.reduce((tot, fase) => tot + fase.minuti, 0)
+        + Math.max(0, ...tempistica.prefermenti.map(fase => fase.minuti));
+    const primaOraUtile = adesso.getTime() + durata * MINUTO_MS;
+    const infornata = new Date(adesso);
+    infornata.setHours(20, 0, 0, 0);
+    while (infornata.getTime() < primaOraUtile) infornata.setDate(infornata.getDate() + 1);
+    return infornata;
 }
 
-export function calculatePlanBiga(infornataTime, percentualeBiga, locale = 'it') {
-    const durations = [1, 16, 0.5, percentualeBiga <= 30 ? 6 : percentualeBiga >= 70 ? 3 : 4.5];
-    const isEn = locale === 'en';
-    const steps = isEn ? [
-        'Prepare biga',
-        'Start biga fermentation.',
-        'Mix final dough',
-        'Wait for dough to double in volume.',
-    ] : [
-        'Preparazione biga',
-        'Inizia la lievitazione della biga.',
-        'Creazione impasto',
-        "Attesa raddoppio dell'impasto.",
-    ];
-    return calculatePlanGeneric(infornataTime, durations, steps, locale);
+export function calculatePlanDiretto(infornata, oreTotali, oreFrigo, locale = 'it') {
+    return creaCronoprogramma(infornata, fasiCronoprogramma('diretto', { oreTotali, oreFrigo }), locale);
 }
 
-export function calculatePlanPoolish(infornataTime, percentualePoolish, locale = 'it') {
-    const durations = [1, 12, 0.5, percentualePoolish <= 30 ? 6 : percentualePoolish >= 70 ? 3 : 4.5];
-    const isEn = locale === 'en';
-    const steps = isEn ? [
-        'Prepare poolish',
-        'Start poolish fermentation.',
-        'Mix final dough',
-        'Wait for dough to double in volume.',
-    ] : [
-        'Preparazione poolish',
-        'Inizia la lievitazione del poolish.',
-        'Creazione impasto',
-        "Attesa raddoppio dell'impasto.",
-    ];
-    return calculatePlanGeneric(infornataTime, durations, steps, locale);
+export function calculatePlanBiga(infornata, percentualeBiga, locale = 'it') {
+    return creaCronoprogramma(infornata, fasiCronoprogramma('biga', { percentualeBiga }), locale);
 }
 
-export function calculatePlanLievitoMadre(infornataTime, percentualeLievitoMadre, locale = 'it') {
-    const durations = [1, 8, 0.5, percentualeLievitoMadre <= 30 ? 7 : percentualeLievitoMadre >= 70 ? 4 : 5.5];
-    const isEn = locale === 'en';
-    const steps = isEn ? [
-        'Prepare sourdough starter',
-        'Start sourdough fermentation.',
-        'Mix final dough',
-        'Wait for dough to double in volume.',
-    ] : [
-        'Preparazione lievito madre',
-        'Inizia la lievitazione del lievito madre.',
-        'Creazione impasto',
-        "Attesa raddoppio dell'impasto.",
-    ];
-    return calculatePlanGeneric(infornataTime, durations, steps, locale);
+export function calculatePlanPoolish(infornata, percentualePoolish, locale = 'it') {
+    return creaCronoprogramma(infornata, fasiCronoprogramma('poolish', { percentualePoolish }), locale);
 }
 
-export function calculatePlanBigaPoolish(infornataTime, percentualeBiga, percentualePoolish, locale = 'it') {
-    const media = (percentualeBiga + percentualePoolish) / 2;
-    const durations = [1, 10, 0.5, media <= 30 ? 6 : media >= 70 ? 3 : 4.5];
-    const isEn = locale === 'en';
-    const steps = isEn ? [
-        'Prepare biga and poolish',
-        'Start combined fermentation of biga and poolish.',
-        'Mix final dough',
-        'Wait for dough to double in volume.',
-    ] : [
-        'Preparazione biga e poolish',
-        'Inizia la lievitazione combinata di biga e poolish.',
-        'Creazione impasto',
-        "Attesa raddoppio dell'impasto.",
-    ];
-    return calculatePlanGeneric(infornataTime, durations, steps, locale);
+export function calculatePlanLievitoMadre(infornata, percentualePastaMadre, locale = 'it') {
+    return creaCronoprogramma(infornata, fasiCronoprogramma('lievito_madre', { percentualePastaMadre }), locale);
+}
+
+export function calculatePlanBigaPoolish(infornata, percentualeBiga, percentualePoolish, locale = 'it') {
+    return creaCronoprogramma(infornata, fasiCronoprogramma('biga_poolish', { percentualeBiga, percentualePoolish }), locale);
 }

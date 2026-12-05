@@ -39,7 +39,13 @@ function trovaFasciaIdratazione(idratazioneTotale) {
     return fascia ? fascia.id : FASCE_IDRATAZIONE[FASCE_IDRATAZIONE.length - 1].id;
 }
 
-export function generaProcedura({ tipoPizza, tipoImpasto, idratazioneTotale, forzaFarina, dati = {}, blend = null, locale = 'it' }) {
+function durataFase(minuti) {
+    const ore = Math.floor(minuti / 60);
+    const resto = minuti % 60;
+    return [ore ? `${ore} h` : '', resto || !ore ? `${resto} min` : ''].filter(Boolean).join(' ');
+}
+
+export function generaProcedura({ tipoPizza, tipoImpasto, idratazioneTotale, forzaFarina, dati = {}, tempistica = null, blend = null, locale = 'it' }) {
     const isEn = locale === 'en';
     const fascia = trovaFasciaIdratazione(idratazioneTotale);
     const passi = [];
@@ -58,8 +64,13 @@ export function generaProcedura({ tipoPizza, tipoImpasto, idratazioneTotale, for
 
     const numPanetti = dati.numPanetti || 4;
     const pesoPanetto = dati.pesoPanetto || 250;
-    const massa = dati.massa;
-    const apretto = dati.apretto;
+    const minuti = (id) => tempistica?.fasi?.find(fase => fase.id === id)?.minuti;
+    const durata = (id, ore) => {
+        const valore = minuti(id);
+        return valore != null ? durataFase(valore) : parseFloat(ore) > 0 ? `${ore} h` : null;
+    };
+    const massa = durata('puntata', dati.massa);
+    const apretto = durata('appretto', dati.apretto);
 
     // --- 1. PREFERMENTO (se presente) ---
     if (tipoImpasto === 'biga') {
@@ -116,20 +127,20 @@ export function generaProcedura({ tipoPizza, tipoImpasto, idratazioneTotale, for
                 break;
             case 'medio_alta':
                 if (isEn) {
-                    passi.push('Autolyse: mix all flour with ~70% of the water and rest covered for 20-30 minutes.');
+                    passi.push(`Autolyse: mix all flour with ~70% of the water and rest covered for ${minuti('autolisi') ? durataFase(minuti('autolisi')) : '20-30 minutes'}.`);
                     passi.push('Add crumbled yeast and knead. Once structure forms, add salt, oil, and remaining water slowly.');
                 } else {
-                    passi.push('Fai autolisi: mescola tutta la farina con circa il 70% dell\'acqua e lascia riposare per 20-30 minuti coperto.');
+                    passi.push(`Fai autolisi: mescola tutta la farina con circa il 70% dell\'acqua e lascia riposare per ${minuti('autolisi') ? durataFase(minuti('autolisi')) : '20-30 minuti'} coperto.`);
                     passi.push('Aggiungi il lievito sbriciolato e impasta. Una volta formata la struttura iniziale, unisci il sale, l\'olio e l\'acqua restante poco alla volta.');
                 }
                 break;
             case 'alta':
                 if (isEn) {
-                    passi.push('Autolyse: mix all flour with 70% water and rest covered for 30-45 minutes.');
+                    passi.push(`Autolyse: mix all flour with 70% water and rest covered for ${minuti('autolisi') ? durataFase(minuti('autolisi')) : '30-45 minutes'}.`);
                     passi.push('Add yeast and begin kneading. Slowly drizzle remaining water (bassinage) only when previous water is absorbed, then add salt and oil.');
                     passi.push('Knead until full gluten development: dough should be shiny, elastic, and clean the bowl sides.');
                 } else {
-                    passi.push('Fai autolisi: mescola tutta la farina con il 70% dell\'acqua e lascia riposare 30-45 minuti coperto.');
+                    passi.push(`Fai autolisi: mescola tutta la farina con il 70% dell\'acqua e lascia riposare ${minuti('autolisi') ? durataFase(minuti('autolisi')) : '30-45 minuti'} coperto.`);
                     passi.push('Aggiungi il lievito e inizia a incordare. Versa l\'acqua rimanente a filo molto lentamente (bassinage) solo quando la precedente è ben assorbita, infine incorpora sale e olio.');
                     passi.push('Lavora fino a incordatura perfetta: l\'impasto deve risultare liscio, lucido e staccarsi completamente dalle pareti della ciotola.');
                 }
@@ -137,11 +148,11 @@ export function generaProcedura({ tipoPizza, tipoImpasto, idratazioneTotale, for
             case 'molto_alta':
             case 'estrema':
                 if (isEn) {
-                    passi.push('Autolyse: mix flour with 60-65% water and rest 45-60 minutes.');
+                    passi.push(`Autolyse: mix flour with 60-65% water and rest ${minuti('autolisi') ? durataFase(minuti('autolisi')) : '45-60 minutes'}.`);
                     passi.push('Add yeast and knead at higher speed (stand mixer/spiral recommended). Drizzle remaining water in 3-4 additions, followed by salt and oil.');
                     passi.push('Perform 1-2 sets of coil / slap & fold stretches at 15-20 min intervals to structure the gluten mesh.');
                 } else {
-                    passi.push('Fai autolisi: mescola la farina con il 60-65% dell\'acqua e lascia riposare 45-60 minuti.');
+                    passi.push(`Fai autolisi: mescola la farina con il 60-65% dell\'acqua e lascia riposare ${minuti('autolisi') ? durataFase(minuti('autolisi')) : '45-60 minuti'}.`);
                     passi.push('Aggiungi il lievito e incorda ad alta velocità (consigliata planetaria/spirale). Aggiungi l\'acqua restante a filo in 3-4 riprese, seguita da sale e olio a fine impasto.');
                     passi.push('Esegui una o due serie di pieghe di rinforzo (slap & fold o in ciotola) a intervalli di 15-20 minuti per dare struttura alla maglia glutinica.');
                 }
@@ -159,11 +170,11 @@ export function generaProcedura({ tipoPizza, tipoImpasto, idratazioneTotale, for
     }
 
     // --- 3. PRIMA LIEVITAZIONE (PUNTATA / MASSA) ---
-    if (massa && parseFloat(massa) > 0) {
+    if (massa) {
         if (isEn) {
-            passi.push(`Shape into a smooth ball, transfer to a lightly oiled container and cover tightly: rest bulk fermentation for ~${massa} hour(s).`);
+            passi.push(`Shape into a smooth ball, transfer to a lightly oiled container and cover tightly: rest bulk fermentation for ~${massa}.`);
         } else {
-            passi.push(`Forma una palla liscia, trasferiscila in un contenitore leggermente unto e copri bene: lascia riposare l'impasto in massa per circa ${massa} ora/e.`);
+            passi.push(`Forma una palla liscia, trasferiscila in un contenitore leggermente unto e copri bene: lascia riposare l'impasto in massa per circa ${massa}.`);
         }
     } else {
         if (isEn) {
@@ -171,6 +182,17 @@ export function generaProcedura({ tipoPizza, tipoImpasto, idratazioneTotale, for
         } else {
             passi.push('Forma una palla liscia, copri a campana e lascia riposare la massa coperta per circa 45-60 minuti a temperatura ambiente (puntata).');
         }
+    }
+
+    const frigo = minuti('frigo');
+    if (frigo > 0) {
+        const ripresa = minuti('fuori_frigo');
+        passi.push(isEn
+            ? `Put the dough in the refrigerator for ${durataFase(frigo)}.`
+            : `Metti l’impasto in frigorifero per ${durataFase(frigo)}.`);
+        passi.push(isEn
+            ? `Take the dough out of the refrigerator${ripresa ? ` and let it rest for ${durataFase(ripresa)}` : ''} before dividing.`
+            : `Togli l’impasto dal frigorifero${ripresa ? ` e lascialo riposare per ${durataFase(ripresa)}` : ''} prima dello staglio.`);
     }
 
     // --- 4. STAGLIO E APPRETTO (FORMATURA E SECONDA LIEVITAZIONE) ---
@@ -200,11 +222,11 @@ export function generaProcedura({ tipoPizza, tipoImpasto, idratazioneTotale, for
         }
     }
 
-    if (apretto && parseFloat(apretto) > 0) {
+    if (apretto) {
         if (isEn) {
-            passi.push(`Final Proof (Appretto): place dough balls in proofing box (or airtight containers) and let rise for ~${apretto} hour(s) until doubled.`);
+            passi.push(`Final Proof (Appretto): place dough balls in proofing box (or airtight containers) and let rise for ~${apretto} until doubled.`);
         } else {
-            passi.push(`Appretto: riponi i panetti nell'apposita cassetta per pizza (o contenitori ermetici) e lascia lievitare per circa ${apretto} ora/e fino al raddoppio.`);
+            passi.push(`Appretto: riponi i panetti nell'apposita cassetta per pizza (o contenitori ermetici) e lascia lievitare per circa ${apretto} fino al raddoppio.`);
         }
     } else {
         if (isEn) {

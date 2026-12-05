@@ -4,7 +4,7 @@ import { getSavedLocale } from './i18n-engine.js';
 
 export function formatICSDate(d) {
     const pad = (n) => String(n).padStart(2, '0');
-    return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}00Z`;
+    return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
 }
 
 /**
@@ -73,7 +73,8 @@ export function generaTestoICS(timelineEvents, recipeTitle = 'PizzaLab Impasto')
 
     timelineEvents.forEach((ev, idx) => {
         const start = ev.time instanceof Date ? ev.time : (ev.dateObj instanceof Date ? ev.dateObj : new Date());
-        const end = new Date(start.getTime() + (ev.durationMinutes || 30) * 60000);
+        const duration = ev.durationMinutes ?? 30;
+        const end = new Date(start.getTime() + duration * 60000);
         const actionTitle = ev.action || ev.title || (isEn ? 'Dough step' : 'Passaggio impasto');
         const uid = `pizzalab-${Date.now()}-${idx}@pizzalab.pizza`;
 
@@ -91,7 +92,7 @@ export function generaTestoICS(timelineEvents, recipeTitle = 'PizzaLab Impasto')
             `UID:${uid}`,
             `DTSTAMP:${nowStr}`,
             `DTSTART:${formatICSDate(start)}`,
-            `DTEND:${formatICSDate(end)}`,
+            ...(duration > 0 ? [`DTEND:${formatICSDate(end)}`] : []),
             `SUMMARY:🍕 PizzaLab [${titoloEsc}]: ${azioneEsc}`,
             `DESCRIPTION:${descrizione}`,
             'STATUS:CONFIRMED',
